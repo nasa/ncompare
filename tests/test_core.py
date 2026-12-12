@@ -39,6 +39,21 @@ from ncompare.core import compare
 from . import data_for_tests_dir
 
 
+@pytest.mark.parametrize(
+    "factors, expected", [((0.5, 0.25), 2), ((None, 0.0), 1), ((0.5, None), 1)]
+)
+def test_scale_factor_difference_counted_once(tmp_path, factors, expected):
+    paths = [tmp_path / "a.nc", tmp_path / "b.nc"]
+    for path, factor in zip(paths, factors, strict=True):
+        with netCDF4.Dataset(path, "w") as dataset:
+            variable = dataset.createVariable("temperature", "i2")
+            if factor is not None:
+                variable.scale_factor = factor
+
+    assert compare(*paths, show_attributes=False) == expected
+    assert compare(*paths, show_attributes=True) == expected
+
+
 def compare_ab(a, b):
     with does_not_raise():
         compare(a, b)

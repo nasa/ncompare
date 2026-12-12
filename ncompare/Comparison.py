@@ -528,13 +528,20 @@ class Comparison:
                 v_chunking = str(the_variable.chunks)
 
             def __name_from_h5_ref(ref):
-                return original_dataset[ref].name
+                if not ref:
+                    return None
+                try:
+                    return original_dataset[ref].name
+                except (KeyError, ValueError):
+                    return "<unresolved reference>"
 
             # Variable attributes are only read when they will be displayed;
             # scale factor is read separately (from the variable object itself).
             v_attributes = {}
             if self.show_attributes and self.file_types == "netcdf":
                 for name in the_variable.ncattrs():
+                    if name == "scale_factor":
+                        continue  # Already compared separately, even without --show-attributes.
                     try:
                         retrieved_value = the_variable.getncattr(name)
                     except KeyError as key_err:
@@ -546,7 +553,9 @@ class Comparison:
             elif self.show_attributes and self.file_types == "hdf5":
                 for name in the_variable.attrs.keys():
                     attribute_value = the_variable.attrs[name]
-                    if isinstance(attribute_value, np.ndarray):
+                    if isinstance(attribute_value, h5py.Reference):
+                        retrieved_value = str(__name_from_h5_ref(attribute_value))
+                    elif isinstance(attribute_value, np.ndarray):
                         if h5py.check_string_dtype(attribute_value.dtype) is not None:
                             # Decode text before formatting, without treating vlen
                             # strings (object dtype) as object-reference arrays.
@@ -557,15 +566,32 @@ class Comparison:
                             else:
                                 attribute_value = attribute_value.astype(str)
                             retrieved_value = str(attribute_value)
-                        elif attribute_value.dtype == h5py.ref_dtype:
-                            retrieved_value = __name_from_h5_ref(attribute_value[0][0])
+                        elif h5py.check_dtype(ref=attribute_value.dtype) is not None:
+                            names = [__name_from_h5_ref(ref) for ref in attribute_value.flat]
+                            retrieved_value = str(
+                                np.array(names, dtype=object)
+                                .reshape(attribute_value.shape)
+                                .tolist()
+                            )
+                        elif (
+                            vlen := h5py.check_dtype(vlen=attribute_value.dtype)
+                        ) is not None and h5py.check_dtype(ref=np.dtype(vlen)) is not None:
+                            # DIMENSION_LIST stores one variable-length list per axis.
+                            retrieved_value = str(
+                                [
+                                    [__name_from_h5_ref(ref) for ref in axis]
+                                    for axis in attribute_value
+                                ]
+                            )
+                        elif attribute_value.dtype.names and h5py.check_dtype(
+                            ref=attribute_value.dtype.fields[attribute_value.dtype.names[0]][0]
+                        ):
+                            # Dimension scales store (dataset reference, axis) records.
+                            retrieved_value = str(
+                                [__name_from_h5_ref(a[0]) for a in attribute_value]
+                            )
                         else:
-                            try:
-                                retrieved_value = str(
-                                    [__name_from_h5_ref(a[0]) for a in attribute_value]
-                                )
-                            except IndexError:
-                                retrieved_value = str(attribute_value)
+                            retrieved_value = str(attribute_value)
 
                     else:
                         retrieved_value = value_to_comparable_str(attribute_value)

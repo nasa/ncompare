@@ -2,8 +2,17 @@ import h5py
 import netCDF4
 import numpy as np
 
-from ncompare.getters import get_root_attributes, get_root_dims
+from ncompare.getters import get_root_attributes, get_root_dims, get_root_groups
 from ncompare.utility_types import FileToCompare
+
+
+def test_root_groups_exclude_datasets_and_nested_groups(tmp_path):
+    path = tmp_path / "mixed.h5"
+    with h5py.File(path, "w") as dataset:
+        dataset.create_group("science/nested")
+        dataset.create_dataset("temperature", data=[1, 2])
+
+    assert get_root_groups(FileToCompare(path, type="hdf5")) == ["science"]
 
 
 def test_get_root_dims_pure_hdf5_without_dimension_scales(tmp_path):
@@ -13,6 +22,15 @@ def test_get_root_dims_pure_hdf5_without_dimension_scales(tmp_path):
         f.create_dataset("data", data=np.arange(4))
 
     assert get_root_dims(FileToCompare(path=path, type="hdf5")) == []
+
+
+def test_array_class_metadata_does_not_hide_dimension_scales(tmp_path):
+    path = tmp_path / "classes.h5"
+    with h5py.File(path, "w") as dataset:
+        dataset.create_dataset("data", data=[1, 2]).attrs["CLASS"] = [1, 2]
+        dataset.create_dataset("time", data=[0, 1]).make_scale("time")
+
+    assert get_root_dims(FileToCompare(path, type="hdf5")) == [("time", 2)]
 
 
 def test_get_root_dims_hdf5_with_dimension_scale(tmp_path):
@@ -51,6 +69,20 @@ def test_get_root_attributes_hdf5(tmp_path):
     result = get_root_attributes(FileToCompare(filepath, type="hdf5"))
 
     assert result == {"title": "Test Dataset", "version": "1.0"}
+
+
+def test_multidimensional_root_strings_compare_across_storage_types(tmp_path):
+    values = [["NASA", "café"], ["GSFC", "JPL"]]
+    results = []
+    for dtype in ["S8", h5py.string_dtype()]:
+        path = tmp_path / "metadata.h5"
+        with h5py.File(path, "w") as dataset:
+            data = np.char.encode(values, "utf-8") if dtype == "S8" else values
+            dataset.attrs.create("sources", data=data, dtype=dtype)
+        results.append(get_root_attributes(FileToCompare(path, type="hdf5"))["sources"])
+
+    assert "café" in results[0]
+    assert results[0] == results[1]
 
 
 def test_get_root_attributes_hdf5_fixed_length_string_matches_netcdf(tmp_path):

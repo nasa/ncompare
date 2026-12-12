@@ -14,13 +14,11 @@ def get_and_check_variable_scale_factor(
     v_a: VarProperties, v_b: VarProperties
 ) -> None | tuple[str, str]:
     """Get a string representation of the scale factor for two variables."""
-    sf_a = getattr(v_a.variable, "scale_factor", " ")
-    sf_b = getattr(v_b.variable, "scale_factor", " ")
-
-    if (sf_a != " ") or (sf_b != " "):
-        return str(sf_a), str(sf_b)
-    else:
+    sf_a = getattr(v_a.variable, "scale_factor", None)
+    sf_b = getattr(v_b.variable, "scale_factor", None)
+    if sf_a is None and sf_b is None:
         return None
+    return "" if sf_a is None else str(sf_a), "" if sf_b is None else str(sf_b)
 
 
 def get_and_check_variable_attributes(
@@ -63,6 +61,8 @@ def value_to_comparable_str(value: object) -> str:
     """
     if isinstance(value, bytes):
         return value.decode("utf-8", errors="replace")
+    if isinstance(value, np.ndarray) and value.dtype.kind == "S" and value.ndim > 1:
+        value = np.char.decode(value, "utf-8", errors="replace").tolist()
     if isinstance(value, np.ndarray) and value.dtype.kind in ("S", "O"):
         value = [
             item.decode("utf-8", errors="replace") if isinstance(item, bytes) else item
@@ -86,13 +86,13 @@ def get_attribute_value_as_str(varprops: VarProperties, attribute_key: str) -> s
 
 
 def get_root_groups(file: FileToCompare) -> list:
-    """Get a list of groups from a netCDF."""
+    """Get the immediate child groups of a netCDF or HDF5 file."""
     if file.type == "netcdf":
         with netCDF4.Dataset(file.path) as dataset:
             groups_list = list(dataset.groups.keys())
     elif file.type == "hdf5":
         with h5py.File(file.path) as dataset:
-            groups_list = list(dataset.keys())
+            groups_list = get_subgroups(dataset, "hdf5")
     return groups_list
 
 
@@ -142,7 +142,7 @@ def get_subgroups(node: netCDF4.Dataset | netCDF4.Group | h5py.Group, file_type:
     if node is None:
         return []
     elif file_type == "hdf5":
-        return [key for key in node.keys() if isinstance(node[key], h5py.Group)]
+        return [key for key in node.keys() if isinstance(node.get(key), h5py.Group)]
     else:  # should be "netcdf"
         return list(node.groups)
 
@@ -150,7 +150,7 @@ def get_subgroups(node: netCDF4.Dataset | netCDF4.Group | h5py.Group, file_type:
 def get_variables(node: netCDF4.Dataset | netCDF4.Group | h5py.Group, file_type: str) -> list:
     """Get a sorted list of variables from a netCDF or HDF5 group."""
     if file_type == "hdf5":
-        return [key for key in node.keys() if isinstance(node[key], h5py.Dataset)]
+        return [key for key in node.keys() if isinstance(node.get(key), h5py.Dataset)]
     else:  # should be "netcdf"
         return sorted(node.variables)
 
@@ -197,7 +197,7 @@ def _get_hdf5_root_dims(path) -> list:
                 class_attr = obj.attrs.get("CLASS")
                 if isinstance(class_attr, bytes):
                     class_attr = class_attr.decode("utf-8", errors="replace")
-                if class_attr == "DIMENSION_SCALE":
+                if isinstance(class_attr, str) and class_attr == "DIMENSION_SCALE":
                     size = obj.shape[0] if obj.shape else obj.size
                     dims.append((name, int(size)))
     except (OSError, RuntimeError, KeyError):
