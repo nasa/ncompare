@@ -35,6 +35,18 @@ from ncompare.printing import Outputter
 from ncompare.utility_types import FileToCompare
 
 
+def test_dangling_soft_link_does_not_hide_valid_variables(tmp_path):
+    paths = [tmp_path / "a.h5", tmp_path / "b.h5"]
+    for path, size in zip(paths, [2, 3], strict=True):
+        with h5py.File(path, "w") as dataset:
+            group = dataset.create_group("science")
+            group["missing"] = h5py.SoftLink("/removed")
+            group.create_dataset("data", shape=(size,))
+
+    assert compare(paths[0], paths[0]) == 0
+    assert compare(*paths) == 2
+
+
 def _build_hdf5_with_reference(path, target_name: str) -> None:
     """Create an HDF5 file whose `data` variable has an object-reference attribute.
 
@@ -80,6 +92,61 @@ def test_hdf5_reference_attribute_resolves_against_its_own_file(hdf5_reference_p
     assert "my_ref" in comparison.num_attribute_diffs["difference_types"]
 
 
+@pytest.mark.parametrize("shape", [(), (2,), (1, 2), (2, 1)])
+def test_reference_targets_beyond_first_element(tmp_path, shape):
+    paths = [tmp_path / "a.h5", tmp_path / "b.h5"]
+    for path, target in zip(paths, ["x", "y"], strict=True):
+        with h5py.File(path, "w") as dataset:
+            dataset.create_group("x")
+            dataset.create_group("y")
+            variable = dataset.create_dataset("data", data=[1])
+            refs = [dataset[target].ref]
+            if shape:
+                refs.insert(0, dataset["x"].ref)
+            variable.attrs["targets"] = np.array(refs, dtype=h5py.ref_dtype).reshape(shape)
+
+    assert compare(paths[0], paths[0], show_attributes=True) == 0
+    assert compare(*paths, show_attributes=True) == 2
+
+
+def test_dimension_list_with_an_unscaled_first_axis(tmp_path):
+    paths = [tmp_path / "a.h5", tmp_path / "b.h5"]
+    for path, target in zip(paths, ["x", "y"], strict=True):
+        with h5py.File(path, "w") as dataset:
+            for name in ["x", "y"]:
+                dataset.create_dataset(name, data=[1, 2]).make_scale(name)
+            variable = dataset.create_dataset("data", shape=(2, 2))
+            variable.dims[1].attach_scale(dataset[target])
+
+    with Outputter() as out:
+        files = [FileToCompare(path, type="hdf5") for path in paths]
+        comparison = Comparison(*files, out, show_chunks=False, show_attributes=True)
+        comparison.run_through_comparisons()
+    assert "DIMENSION_LIST" in comparison.num_attribute_diffs["difference_types"]
+
+
+def test_deleted_reference_target_is_reported(tmp_path):
+    path = tmp_path / "deleted.h5"
+    with h5py.File(path, "w") as dataset:
+        variable = dataset.create_dataset("data", data=[1])
+        variable.attrs["target"] = dataset.create_group("target").ref
+        del dataset["target"]
+
+    report = tmp_path / "report.txt"
+    assert compare(path, path, show_attributes=True, file_text=str(report)) == 0
+    assert "<unresolved reference>" in report.read_text()
+
+
+def test_empty_and_null_reference_arrays(tmp_path):
+    path = tmp_path / "empty.h5"
+    with h5py.File(path, "w") as dataset:
+        variable = dataset.create_dataset("data", data=[1])
+        variable.attrs["empty"] = np.empty(0, dtype=h5py.ref_dtype)
+        variable.attrs["null"] = np.array([h5py.Reference()], dtype=h5py.ref_dtype)
+
+    assert compare(path, path, show_attributes=True) == 0
+
+
 @pytest.mark.parametrize("text", ["NASA", "café", "", "b'NASA'"])
 def test_variable_string_storage_types_compare_equal(tmp_path, text):
     """Fixed-width bytes and variable-width UTF-8 denote the same attribute text."""
@@ -121,6 +188,18 @@ def test_invalid_variable_string_bytes_use_replacement_decoding(tmp_path):
     assert compare(path, path, show_attributes=True, file_text=str(report)) == 0
     assert "NASA�" in report.read_text()
     assert "\\xff" not in report.read_text()
+
+
+@pytest.mark.parametrize("shape", [(2, 2), (1, 2, 2)])
+def test_numeric_matrix_attributes_compare_by_value(tmp_path, shape):
+    paths = [tmp_path / "a.h5", tmp_path / "b.h5"]
+    for path, last in zip(paths, [4, 5], strict=True):
+        with h5py.File(path, "w") as dataset:
+            variable = dataset.create_dataset("data", data=[1])
+            variable.attrs["matrix"] = np.array([1, 2, 3, last]).reshape(shape)
+
+    assert compare(paths[0], paths[0], show_attributes=True) == 0
+    assert compare(*paths, show_attributes=True) == 2
 
 
 def test_hdf5_numeric_attribute_array_format_is_unchanged(tmp_path):
