@@ -41,6 +41,11 @@ def get_and_check_variable_attributes(
         yield attr_a_key, attr_a, attr_b_key, attr_b
 
 
+# Shown for an attribute that exists but holds an empty string. A blank cell in the
+# report means the attribute is absent, so the two must not be rendered alike.
+EMPTY_VALUE_DISPLAY = '""'
+
+
 def value_to_comparable_str(value: object) -> str:
     """Render an attribute value as the string ncompare compares and displays.
 
@@ -59,10 +64,11 @@ def value_to_comparable_str(value: object) -> str:
     Returns
     -------
     str
-        the value as a string; a long iterable is truncated to five elements
+        the value as a string; a long iterable is truncated to five elements,
+        and an empty string is rendered as ``""`` so that it is never blank
     """
     if isinstance(value, bytes):
-        return value.decode("utf-8", errors="replace")
+        return value.decode("utf-8", errors="replace") or EMPTY_VALUE_DISPLAY
     if isinstance(value, np.ndarray) and value.dtype.kind in ("S", "O"):
         value = [
             item.decode("utf-8", errors="replace") if isinstance(item, bytes) else item
@@ -74,7 +80,7 @@ def value_to_comparable_str(value: object) -> str:
         #  differences past the 5th element in the iterable.
         #  So, we need to figure out a way to still check for other differences past the 5th element.
         return "[" + ", ".join([str(x) for x in list(value)[:5]]) + ", ..." + "]"
-    return str(value)
+    return str(value) or EMPTY_VALUE_DISPLAY
 
 
 def get_attribute_value_as_str(varprops: VarProperties, attribute_key: str) -> str:

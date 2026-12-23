@@ -117,3 +117,54 @@ def test_summary_tally_difference_types_are_independent(tmp_path):
     comparison.num_attribute_diffs["difference_types"].add("units")
     assert comparison.num_var_diffs["difference_types"] == set()
     assert comparison.num_group_diffs["difference_types"] == set()
+
+
+def _write_file_with_comment(path, file_type, scope, comment):
+    """Write a one-variable file, setting a `comment` attribute unless it is None."""
+    if file_type == "netcdf":
+        with netCDF4.Dataset(path, "w") as ds:
+            variable = ds.createVariable("temperature", "f4", ())
+            if comment is not None:
+                (ds if scope == "root" else variable).setncattr("comment", comment)
+    else:
+        with h5py.File(path, "w") as ds:
+            variable = ds.create_dataset("temperature", shape=(1,), dtype="f4")
+            if comment is not None:
+                # np.bytes_ gives a fixed-length string, which h5py reads back as bytes.
+                value = np.bytes_(comment) if file_type == "hdf5-fixed" else comment
+                (ds if scope == "root" else variable).attrs["comment"] = value
+
+
+@pytest.mark.parametrize("file_type", ["netcdf", "hdf5", "hdf5-fixed"])
+@pytest.mark.parametrize("scope", ["root", "variable"])
+@pytest.mark.parametrize(
+    "comment_a, comment_b, expected_condition, expected_total",
+    [
+        ("", None, "left", 1),
+        (None, "", "right", 1),
+        ("", "text", "both", 2),
+        ("", "", "shared", 0),
+    ],
+)
+def test_empty_attribute_is_not_treated_as_missing(
+    tmp_path, file_type, scope, comment_a, comment_b, expected_condition, expected_total
+):
+    """An attribute that exists but is empty differs from one that does not exist."""
+    files = []
+    for name, comment in (("a", comment_a), ("b", comment_b)):
+        path = tmp_path / name
+        _write_file_with_comment(path, file_type, scope, comment)
+        files.append(FileToCompare(path=path, type="netcdf" if file_type == "netcdf" else "hdf5"))
+
+    with Outputter(keep_print_history=True) as out:
+        comparison = Comparison(*files, out, show_chunks=False, show_attributes=True)
+        total = comparison.run_through_comparisons()
+
+        rows = [row for row in out._line_history if row[0] == "comment:"]
+
+    display = {None: "", "": '""', "text": "text"}
+    assert total == expected_total
+    assert [row[1:3] for row in rows] == [[display[comment_a], display[comment_b]]]
+    if expected_condition != "shared":
+        assert comparison.num_attribute_diffs[expected_condition] == 1
+        assert comparison.num_attribute_diffs["difference_types"] == {"comment"}
