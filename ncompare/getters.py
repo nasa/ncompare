@@ -1,10 +1,8 @@
-import warnings
 from collections.abc import Iterable, Iterator
 
 import h5py
 import netCDF4
 import numpy as np
-import xarray as xr
 
 from ncompare.sequence_operations import common_elements
 from ncompare.utility_types import FileToCompare, VarProperties
@@ -163,20 +161,12 @@ def get_root_dims(file: FileToCompare) -> list:
 
 
 def _get_netcdf_root_dims(path) -> list:
-    """Get a list of root-level dimensions from a netCDF file (via xarray)."""
+    """Get a list of root-level dimensions from a netCDF file.
 
-    def __get_dim_list(decode_times=True):
-        with warnings.catch_warnings():
-            warnings.simplefilter("ignore")
-            with xr.open_dataset(path, decode_times=decode_times, engine="netcdf4") as dataset:
-                return list(dataset.sizes.items())
-
-    try:
-        return __get_dim_list()
-    except ValueError as err:
-        if "decode_times" in str(err):  # then try again without decoding the times
-            return __get_dim_list(decode_times=False)
-        raise err from None  # "from None" prevents additional trace (see https://stackoverflow.com/a/18188660)
+    Every dimension defined in the root group is included, even one that no variable uses.
+    """
+    with netCDF4.Dataset(path, mode="r") as dataset:
+        return [(name, dimension.size) for name, dimension in dataset.dimensions.items()]
 
 
 def _get_hdf5_root_dims(path) -> list:
