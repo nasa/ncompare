@@ -24,11 +24,13 @@
 # See the License for the specific language governing permissions and limitations under the License.
 
 
+import csv
 import sys
 from concurrent.futures import ThreadPoolExecutor
 from io import StringIO
 from threading import Barrier
 
+import openpyxl
 import pytest
 from colorama import Fore, Style
 
@@ -135,3 +137,19 @@ def test_outputter_does_not_replace_standard_streams(no_color):
         assert sys.stderr is stderr
     assert sys.stdout is stdout
     assert sys.stderr is stderr
+
+
+def test_excel_export_preserves_differences_for_later_reports(tmp_path):
+    """The same difference should survive repeated exports in either format."""
+    outputter = Outputter(keep_print_history=True)
+    outputter.side_by_side("name", "a", "b", highlight_diff=True)
+    outputter.write_history_to_excel(tmp_path / "first.xlsx")
+
+    outputter.write_history_to_csv(tmp_path / "report.csv")
+    with (tmp_path / "report.csv").open(encoding="utf-8", newline="") as report:
+        assert next(csv.DictReader(report))["Other marks"] == "***"
+
+    outputter.write_history_to_excel(tmp_path / "second.xlsx")
+    sheet = openpyxl.load_workbook(tmp_path / "second.xlsx").active
+    assert sheet.max_column == 3
+    assert all(cell.font.color.rgb == "FFFF0000" for cell in sheet[2])

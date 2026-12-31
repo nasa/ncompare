@@ -404,10 +404,8 @@ class Outputter:
         # Add rows and apply styles
         for row in self._line_history:
             if (len(row) > 3) and (row[3] == self._difference_marker):
-                # The case where there is a difference that we want to highlight
-                #   First, remove difference marker that is redundant with styles applied to the row (unlike in the CSV)
-                del row[3]
-                sheet.append(_excel_red_cells(row, sheet))
+                # Excel uses red text in place of the marker. Keep it for later exports.
+                sheet.append(_excel_red_cells(row[:3] + row[4:], sheet))
             elif (len(row) == 1) or ((len(row) == 3) and ((row[1] == "") and (row[2] == ""))):
                 # The case where there is a subheader and no information in the second and third columns.
                 sheet.append(_excel_bold_underline_cells(row, sheet))
