@@ -382,7 +382,7 @@ class Outputter:
         with open(filename, "w", encoding="utf-8") as target:
             writer = csv.writer(target)
             writer.writerow(headers)
-            writer.writerows(self._line_history)
+            writer.writerows([_escape_csv_cell(cell) for cell in row] for row in self._line_history)
 
     def write_history_to_excel(self, filename: str | Path = "test.xlsx") -> None:
         """Save the line history that's been stored to an Excel file."""
@@ -405,8 +405,53 @@ class Outputter:
             else:
                 sheet.append(row)
 
+        # Keep text that begins with "=" from being stored as a formula.
+        for row in sheet.iter_rows():
+            for cell in row:
+                _store_excel_cell_as_text(cell)
+
         # Wrap up
         workbook.save(filename)
+
+
+# Characters that make a spreadsheet application treat a cell as a formula.
+_CSV_FORMULA_PREFIXES = ("=", "+", "-", "@")
+# Leading characters that a spreadsheet application skips before reading the cell.
+_CSV_LEADING_WHITESPACE = "\t\r "
+# Label that ncompare writes itself; it is not a formula.
+_VARIABLE_LABEL = "-----VARIABLE-----:"
+# A plain number, such as the fill value -9999.0, is displayed as a number, not evaluated.
+_PLAIN_NUMBER = re.compile(r"[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?")
+
+
+def _escape_csv_cell(value: str) -> str:
+    """Return a CSV cell that a spreadsheet application will display as text.
+
+    A leading apostrophe is added when the cell, after any leading tab, carriage
+    return, or space, begins with `=`, `+`, `-`, or `@`. Cells made up only
+    of dashes, the label `-----VARIABLE-----:`, and plain numbers are left unchanged.
+    """
+    if not isinstance(value, str) or value == "":
+        return value
+
+    stripped = value.lstrip(_CSV_LEADING_WHITESPACE)
+    if not stripped.startswith(_CSV_FORMULA_PREFIXES):
+        return value
+    if set(value) == {"-"} or value == _VARIABLE_LABEL:
+        return value
+    if _PLAIN_NUMBER.fullmatch(stripped):
+        return value
+    return "'" + value
+
+
+def _store_excel_cell_as_text(cell: Cell) -> None:
+    """Store a cell whose text begins with `=` as text instead of a formula.
+
+    openpyxl stores any string that begins with `=` as a formula. The text itself
+    is kept exactly as it is.
+    """
+    if isinstance(cell.value, str) and cell.value.startswith("="):
+        cell.data_type = "s"
 
 
 def _item_is_or_are(count) -> str:
