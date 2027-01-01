@@ -2,8 +2,16 @@ File A: /Users/dkaufma3/projects/ncompare_project/2_ExperimentFolder/ncompare/te
 File B: /Users/dkaufma3/projects/ncompare_project/2_ExperimentFolder/ncompare/tests/data/test_b.nc
 
 Root-level Dimensions:
-	Are all items the same? ---> True.
-	[('conditions', 2), ('time', 5)]
+	Are all items the same? ---> False.  (2 items are shared, out of 6 total.)
+	Which items are different?
+                                                                             File A                                           File B
+                               #00 -------------------------------('conditions', 2) -------------------------------('conditions', 2)
+                               #01 ------------------------------------------------ --------------------------------------('lat', 2)
+                               #02 --------------------------------------('lat', 3) ------------------------------------------------
+                               #03 ------------------------------------------------ --------------------------------------('lon', 2)
+                               #04 --------------------------------------('lon', 4) ------------------------------------------------
+                               #05 -------------------------------------('time', 5) -------------------------------------('time', 5)
+       Number of non-shared items:                                                2                                                2
 
 Root-level Groups:
 	Are all items the same? ---> True.

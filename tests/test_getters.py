@@ -31,6 +31,17 @@ def test_get_root_dims_hdf5_with_dimension_scale(tmp_path):
     assert ("x", 5) in get_root_dims(FileToCompare(path=path, type="hdf5"))
 
 
+def test_get_root_dims_netcdf_includes_dimension_without_variables(tmp_path):
+    """A dimension that no variable uses is still part of the file's structure."""
+    path = tmp_path / "unused_dimension.nc"
+    with netCDF4.Dataset(path, "w") as ds:
+        ds.createDimension("x", 3)
+        ds.createDimension("unused", 7)
+        ds.createVariable("v", "f4", ("x",))
+
+    assert get_root_dims(FileToCompare(path=path, type="netcdf")) == [("x", 3), ("unused", 7)]
+
+
 def test_get_root_attributes_netcdf(tmp_path):
     filepath = tmp_path / "test_root_attrs.nc"
     with netCDF4.Dataset(filepath, mode="w") as ds:
