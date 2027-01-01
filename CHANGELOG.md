@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 The format is based on [Common Changelog](https://common-changelog.org/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+
+- Escape spreadsheet formula characters in CSV and Excel report output, so text from the input files that begins with `=`, `+`, `-`, or `@` is written as text rather than as a formula ([#385](https://github.com/nasa/ncompare/issues/385)) ([**@ccnabin**](https://github.com/ccnabin))
+
 ## [1.14.0] - 2025-12-30
 
 _Updates base Python version from 3.9 to 3.11._
