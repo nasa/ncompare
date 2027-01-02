@@ -24,6 +24,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Hide unchanged group details with `--only-diffs` while keeping groups present in only one file ([#269](https://github.com/nasa/ncompare/issues/269)).
 - Compare complete attribute values before shortening report lists, so differences after the fifth element remain detectable, and render HDF5 variable attributes the same way as root attributes. Only append an ellipsis when list items are actually omitted ([#371](https://github.com/nasa/ncompare/issues/371)) ([**@sylvesterkaczmarek**](https://github.com/sylvesterkaczmarek))
 - Decode fixed-length HDF5 variable attribute strings before comparison and display, including string arrays, while preserving object-reference handling ([#370](https://github.com/nasa/ncompare/issues/370)).
 - Give each summary tally its own `difference_types` set instead of sharing one via a shallow copy ([#365](https://github.com/nasa/ncompare/issues/365)) ([**@Hashim1999164**](https://github.com/Hashim1999164))
