@@ -31,6 +31,7 @@ import numpy as np
 import pytest
 
 from ncompare.Comparison import Comparison
+from ncompare.core import compare
 from ncompare.printing import Outputter
 from ncompare.utility_types import FileToCompare, VarProperties
 
@@ -117,3 +118,31 @@ def test_summary_tally_difference_types_are_independent(tmp_path):
     comparison.num_attribute_diffs["difference_types"].add("units")
     assert comparison.num_var_diffs["difference_types"] == set()
     assert comparison.num_group_diffs["difference_types"] == set()
+
+
+def test_only_diffs_filters_group_details(tmp_path, capsys):
+    """Keep one-sided groups and print a shared header once, before its first difference."""
+    paths = [tmp_path / name for name in ("a.nc", "b.nc")]
+    for index, path in enumerate(paths):
+        with netCDF4.Dataset(path, "w") as dataset:
+            dataset.createGroup("empty")
+            dataset.createGroup("same").createVariable("x", "i4")
+            changed = dataset.createGroup("changed")
+            changed.createVariable("a", "i4")
+            for name in ("b", "c"):
+                changed.createVariable(name, ("i4", "f4")[index])
+            if index:
+                dataset.createGroup("added")
+
+    total = compare(*paths, no_color=True)
+    full = capsys.readouterr().out
+    assert "/empty" in full and "/same" in full
+    assert compare(*paths, only_diffs=True, no_color=True) == total > 0
+    filtered = capsys.readouterr().out
+    headers = [line for line in filtered.splitlines() if "GROUP #" in line]
+    assert len(headers) == 2
+    assert "/added" in headers[0]
+    assert "/changed" in headers[1]
+    assert filtered.index("/changed") < filtered.index("-----VARIABLE-----")
+    assert compare(paths[0], paths[0], only_diffs=True, no_color=True) == 0
+    assert "GROUP #" not in capsys.readouterr().out

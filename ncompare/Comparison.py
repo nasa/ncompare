@@ -25,7 +25,7 @@
 
 """Traverse and compare the structure of two netCDF or HDF files."""
 
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 
 import h5py
 import netCDF4
@@ -186,18 +186,6 @@ class Comparison:
         group_counter: int,
     ) -> None:
         """Align and display group details side by side."""
-        self.out.side_by_side(
-            " ", " ", " ", dash_line=False, highlight_diff=False, force_display_even_if_same=True
-        )
-        self.out.side_by_side(
-            f"GROUP #{group_counter:02}",
-            group_a_name.strip(),
-            group_b_name.strip(),
-            dash_line=True,
-            highlight_diff=False,
-            force_display_even_if_same=True,
-        )
-
         # Count the number of variables in this group as long as this group exists.
         vars_a_sorted: list | str = ""
         vars_b_sorted: list | str = ""
@@ -205,14 +193,43 @@ class Comparison:
             vars_a_sorted = get_variables(group_a, self.file_types)
         if group_b:
             vars_b_sorted = get_variables(group_b, self.file_types)
-        self.out.side_by_side(
-            "num variables in group:",
-            len(vars_a_sorted),
-            len(vars_b_sorted),
-            highlight_diff=True,
-            force_display_even_if_same=True,
-        )
-        self.out.side_by_side("-", "-", "-", dash_line=True, force_display_even_if_same=True)
+
+        # Delay the header until a variable is displayed. A one-sided group
+        # is itself a difference, even when it contains no variables.
+        header_printed = False
+
+        def print_header_once() -> None:
+            nonlocal header_printed
+            if header_printed:
+                return
+            header_printed = True
+            self.out.side_by_side(
+                " ",
+                " ",
+                " ",
+                dash_line=False,
+                highlight_diff=False,
+                force_display_even_if_same=True,
+            )
+            self.out.side_by_side(
+                f"GROUP #{group_counter:02}",
+                group_a_name.strip(),
+                group_b_name.strip(),
+                dash_line=True,
+                highlight_diff=False,
+                force_display_even_if_same=True,
+            )
+            self.out.side_by_side(
+                "num variables in group:",
+                len(vars_a_sorted),
+                len(vars_b_sorted),
+                highlight_diff=True,
+                force_display_even_if_same=True,
+            )
+            self.out.side_by_side("-", "-", "-", dash_line=True, force_display_even_if_same=True)
+
+        if not self.out.keep_only_diffs or group_a_name != group_b_name:
+            print_header_once()
 
         # Count differences between the lists of variables in this group.
         left, right, shared = count_diffs(vars_a_sorted, vars_b_sorted)
@@ -232,12 +249,14 @@ class Comparison:
                 self._create_var_properties(
                     group_b, variable_pair[2], original_dataset=self.open_file2
                 ),
+                print_group_header=print_header_once,
             )
 
     def _print_var_properties_side_by_side(
         self,
         v_a: VarProperties,
         v_b: VarProperties,
+        print_group_header: Callable[[], None] | None = None,
     ) -> None:
         """Align and display variable properties side by side."""
         # Compute these once and reuse them below -- both when deciding whether to
@@ -273,6 +292,8 @@ class Comparison:
         # If all attributes are the same, and keep-only-diffs is NOT set -> print
         # If some attributes are different -> print no matter else
         if there_is_a_difference or (not self.out.keep_only_diffs):
+            if print_group_header is not None:
+                print_group_header()
             self.out.side_by_side(
                 "-----VARIABLE-----:",
                 v_a.varname[: self.out.column_widths[1]],
